@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sales Performance Dashboard - MTD & YTD</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <!-- SheetJS (xlsx) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    body { background-color: #f1f5f9; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    .card { background: #ffffff; border-radius: 12px; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06); }
+    .slicer-label { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #475569; margin-bottom: 4px; display: block; }
+    .slicer-select { width: 100%; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 8px; font-size: 0.8rem; background: #fff; color: #0f172a; }
+    .slicer-select:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,0.15); }
+    .tab-btn { padding: 8px 16px; border-radius: 8px; font-size: 0.85rem; font-weight: 600; transition: all 0.2s; }
+    .tab-btn.active { background: #1e40af; color: #ffffff; }
+    .tab-btn.inactive { background: #e2e8f0; color: #334155; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 4px; }
+  </style>
+</head>
+<body class="text-slate-800">
+
+  <!-- Header -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Top-left Title & Salesman Name Display -->
+      <div class="flex flex-wrap items-center gap-3">
+        <div>
+          <h1 class="text-lg md:text-xl font-bold tracking-tight">📊 Sales Performance Dashboard</h1>
+          <p class="text-xs text-slate-300" id="statusText">Silakan upload file <strong>FOR DASHBOARD AI.xlsx</strong> untuk memuat data</p>
+        </div>
+        <!-- Dynamic Salesman Name Badge -->
+        <div class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 flex items-center gap-2 shadow-inner">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Salesman:</span>
+          <span id="salesmanNameDisplay" class="text-xs md:text-sm font-bold text-emerald-400">Semua Salesman</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <label class="cursor-pointer bg-blue-600 hover:bg-blue-500 text-white text-xs md:text-sm font-semibold px-4 py-2 rounded-lg shadow transition">
+          📁 Upload File Excel
+          <input type="file" id="excelFile" accept=".xlsx,.xls,.csv" class="hidden" />
+        </label>
+        <button id="resetBtn" class="bg-slate-700 hover:bg-slate-600 text-white text-xs md:text-sm font-semibold px-3 py-2 rounded-lg transition">
+          ↺ Reset Filter
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Loading Overlay -->
+  <div id="loadingOverlay" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden items-center justify-center">
+    <div class="bg-white rounded-xl p-6 shadow-xl text-center max-w-sm">
+      <div class="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+      <h2 class="font-bold text-slate-800">Memproses Data Excel...</h2>
+      <p class="text-xs text-slate-500 mt-1" id="loadingDetail">Membaca baris transaksi & menyusun slicer (untuk 300k+ baris mungkin perlu 10–20 detik).</p>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <main class="max-w-[1600px] mx-auto px-4 py-4">
+
+    <!-- Filter / Slicer Panel -->
+    <section class="card p-4 mb-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 class="text-sm font-bold text-slate-800 uppercase tracking-wider">🎛️ Filter / Slicer Lengkap</h2>
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-semibold text-slate-500">Mode Periode:</span>
+          <button class="tab-btn active" data-mode="MTD" onclick="setPeriodMode('MTD')">MTD</button>
+          <button class="tab-btn inactive" data-mode="YTD" onclick="setPeriodMode('YTD')">YTD</button>
+          <button class="tab-btn inactive" data-mode="ALL" onclick="setPeriodMode('ALL')">ALL</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-11 gap-2.5">
+        <div>
+          <label class="slicer-label">Tahun (Year)</label>
+          <select id="f_year" class="slicer-select"><option value="">Semua</option></select>
+        </div>
+        <div>
+          <label class="slicer-label">Bulan (Month)</label>
+          <select id="f_month" class="slicer-select"><option value="">Semua</option></select>
+        </div>
+        <div>
+          <label class="slicer-label">Salesman ID</label>
+          <select id="f_salesman_id" class="slicer-select"><option value="">Semua</option></select>
+        </div>
+        <div>
+          <label class="slicer-label">Class</label>
+          <select id="f_class" class="slicer-select"><option value="">Semua</option></select>
+        </div>
+        <div>
+          <label class="slicer-label">Segment</label>
+          <select id="f_segment" class="slicer-select"><option value="">Semua</option></select>
+        </div>
+        <div>
+          <label class="slicer-label">Type Toko</label>
+          <select id="f_type" class="slicer-select"><option value="">Semua</option></select>
+        </div>
+        <div>
+          <label class="slicer-label">Kecamatan</label>
+          <select id="f_kecamatan" class="slicer-select"><option value="">Semua</option></select>
+        </div>
+        <div>
+          <label class="slicer-label">Spot</label>
+          <select id="f_spot" class="slicer-select"><option value="">Semua</option></select>
+        </div>
+        <div>
+          <label class="slicer-label">Brand</label>
+          <select id="f_brand" class="slicer-select"><option value="">Semua</option></select>
+        </div>
+        <div>
+          <label class="slicer-label">Varian</label>
+          <select id="f_varian" class="slicer-select"><option value="">Semua</option></select>
+        </div>
+        <div>
+          <label class="slicer-label">Group</label>
+          <select id="f_group" class="slicer-select"><option value="">Semua</option></select>
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+      <div class="card p-4 border-l-4 border-blue-600">
+        <div class="text-xs font-semibold text-slate-500 uppercase" id="kpiTotalLabel">Total Sales (MTD)</div>
+        <div class="text-xl md:text-2xl font-extrabold text-slate-900 mt-1" id="kpiTotalSales">Rp 0</div>
+        <div class="text-xs text-slate-500 mt-1" id="kpiTotalPeriod">-</div>
+      </div>
+
+      <div class="card p-4 border-l-4 border-emerald-600">
+        <div class="text-xs font-semibold text-slate-500 uppercase">MTD (Month-to-Date)</div>
+        <div class="text-xl md:text-2xl font-extrabold text-emerald-700 mt-1" id="kpiMTD">Rp 0</div>
+        <div class="text-xs mt-1" id="kpiMTDYoY">YoY vs thn lalu: -</div>
+      </div>
+
+      <div class="card p-4 border-l-4 border-indigo-600">
+        <div class="text-xs font-semibold text-slate-500 uppercase">YTD (Year-to-Date)</div>
+        <div class="text-xl md:text-2xl font-extrabold text-indigo-700 mt-1" id="kpiYTD">Rp 0</div>
+        <div class="text-xs mt-1" id="kpiYTDYoY">YoY vs thn lalu: -</div>
+      </div>
+
+      <div class="card p-4 border-l-4 border-amber-500">
+        <div class="text-xs font-semibold text-slate-500 uppercase">Total Outlet Aktif</div>
+        <div class="text-xl md:text-2xl font-extrabold text-slate-900 mt-1" id="kpiOutlets">0</div>
+        <div class="text-xs text-slate-500 mt-1" id="kpiAvgOutlet">Rata-rata / outlet: Rp 0</div>
+      </div>
+    </section>
+
+    <!-- Charts Row 1 (Tren & Segment) -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+      <div class="card p-4 lg:col-span-2">
+        <h3 class="text-sm font-bold text-slate-800 mb-3">📈 Tren Penjualan Bulanan (Jan – Des)</h3>
+        <div class="h-72">
+          <canvas id="trendChart"></canvas>
+        </div>
+      </div>
+      <div class="card p-4">
+        <h3 class="text-sm font-bold text-slate-800 mb-3">🥧 Kontribusi & Growth per Segment</h3>
+        <div class="h-52 flex items-center justify-center">
+          <canvas id="segmentChart"></canvas>
+        </div>
+        <div id="segmentGrowthList" class="mt-3 pt-2 border-t border-slate-100 space-y-1.5 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- Charts Row 2 (Type Toko, Brand, Kecamatan, Class) -->
+    <section class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-4">
+      <div class="card p-4">
+        <h3 class="text-sm font-bold text-slate-800 mb-3">🏪 Kontribusi & Growth per Type Toko</h3>
+        <div class="h-48 flex items-center justify-center">
+          <canvas id="typeChart"></canvas>
+        </div>
+        <div id="typeGrowthList" class="mt-3 pt-2 border-t border-slate-100 space-y-1.5 text-xs max-h-48 overflow-y-auto pr-1"></div>
+      </div>
+      <div class="card p-4">
+        <h3 class="text-sm font-bold text-slate-800 mb-3">🏷️ Kontribusi & Growth per Brand</h3>
+        <div class="h-48 flex items-center justify-center">
+          <canvas id="brandChart"></canvas>
+        </div>
+        <div id="brandGrowthList" class="mt-3 pt-2 border-t border-slate-100 space-y-1.5 text-xs max-h-48 overflow-y-auto pr-1"></div>
+      </div>
+      <div class="card p-4">
+        <h3 class="text-sm font-bold text-slate-800 mb-3">📍 Kontribusi & Growth per Kecamatan</h3>
+        <div class="h-48 flex items-center justify-center">
+          <canvas id="kecChart"></canvas>
+        </div>
+        <div id="kecGrowthList" class="mt-3 pt-2 border-t border-slate-100 space-y-1.5 text-xs max-h-48 overflow-y-auto pr-1"></div>
+      </div>
+      <div class="card p-4">
+        <h3 class="text-sm font-bold text-slate-800 mb-3">⭐ Kontribusi & Growth per Class</h3>
+        <div class="h-48 flex items-center justify-center">
+          <canvas id="classChart"></canvas>
+        </div>
+        <div id="classGrowthList" class="mt-3 pt-2 border-t border-slate-100 space-y-1.5 text-xs max-h-48 overflow-y-auto pr-1"></div>
+      </div>
+    </section>
+
+    <!-- Top Customer Table -->
+    <section class="card p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h3 class="text-sm font-bold text-slate-800">🏆 Top 20 Customer / Outlet (Sesuai Filter)</h3>
+        <input type="text" id="searchCust" placeholder="Cari nama customer..." class="border border-slate-300 rounded-md px-3 py-1.5 text-xs focus:outline-none focus:border-blue-500" />
+      </div>
+      <div class="overflow-x-auto max-h-96">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-slate-100 sticky top-0 text-slate-700 uppercase">
+            <tr>
+              <th class="p-2.5 border-b">#</th>
+              <th class="p-2.5 border-b">Customer ID</th>
+              <th class="p-2.5 border-b">Nama Customer</th>
+              <th class="p-2.5 border-b">Segment</th>
+              <th class="p-2.5 border-b">Type Toko</th>
+              <th class="p-2.5 border-b">Class</th>
+              <th class="p-2.5 border-b">Kecamatan</th>
+              <th class="p-2.5 border-b text-right">Sales Aktif (Rp)</th>
+              <th class="p-2.5 border-b text-right">Sales Thn Lalu (Rp)</th>
+              <th class="p-2.5 border-b text-right">Growth YoY</th>
+            </tr>
+          </thead>
+          <tbody id="custTableBody" class="divide-y divide-slate-100">
+            <tr><td colspan="10" class="p-4 text-center text-slate-400">Belum ada data. Silakan upload file Excel.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    const MONTH_NAMES = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    let rawData = [];
+    let salesmanMap = {}; // Maps Salesman ID -> Salesman Name
+    let periodMode = 'MTD';
+    let charts = {};
+
+    const fmtRp = (n) => 'Rp ' + Math.round(n || 0).toLocaleString('id-ID');
+    const fmtCompact = (n) => {
+      if (Math.abs(n) >= 1e9) return (n / 1e9).toFixed(2) + ' M';
+      if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(1) + ' Jt';
+      return Math.round(n).toLocaleString('id-ID');
+    };
+
+    function formatGrowthBadge(curr, prev) {
+      if (!prev || prev === 0) {
+        return curr > 0
+          ? `<span class="inline-block px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold">NEW</span>`
+          : `<span class="text-slate-400">-</span>`;
+      }
+      const pct = ((curr - prev) / Math.abs(prev)) * 100;
+      const isUp = pct >= 0;
+      const cls = isUp ? 'text-emerald-600 font-bold' : 'text-rose-600 font-bold';
+      return `<span class="${cls}">${isUp ? '▲' : '▼'} ${pct.toFixed(1)}%</span>`;
+    }
+
+    // Update top-left salesman name badge based on selected Salesman ID
+    function updateSalesmanNameDisplay() {
+      const selectedId = document.getElementById('f_salesman_id').value;
+      const displayEl = document.getElementById('salesmanNameDisplay');
+      if (!selectedId) {
+        displayEl.textContent = 'Semua Salesman';
+      } else {
+        displayEl.textContent = salesmanMap[selectedId] || selectedId;
+      }
+    }
+
+    const filterIds = {
+      year: 'f_year', month: 'f_month', salesmanId: 'f_salesman_id',
+      class: 'f_class', segment: 'f_segment',
+      type: 'f_type', kecamatan: 'f_kecamatan', spot: 'f_spot',
+      brand: 'f_brand', varian: 'f_varian', group: 'f_group'
+    };
+
+    Object.values(filterIds).forEach(id => {
+      document.getElementById(id).addEventListener('change', () => {
+        if (id === 'f_salesman_id') {
+          updateSalesmanNameDisplay();
+        }
+        updateDashboard();
+      });
+    });
+    document.getElementById('searchCust').addEventListener('input', updateDashboard);
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      Object.values(filterIds).forEach(id => document.getElementById(id).value = '');
+      document.getElementById('searchCust').value = '';
+      if (rawData.length) {
+        const years = [...new Set(rawData.map(r => r.year))].sort((a, b) => b - a);
+        if (years.length) {
+          document.getElementById('f_year').value = years[0];
+          const months = [...new Set(rawData.filter(r => r.year === years[0]).map(r => r.month))].sort((a, b) => b - a);
+          if (months.length) document.getElementById('f_month').value = months[0];
+        }
+      }
+      updateSalesmanNameDisplay();
+      updateDashboard();
+    });
+
+    function setPeriodMode(mode) {
+      periodMode = mode;
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === mode);
+        btn.classList.toggle('inactive', btn.dataset.mode !== mode);
+      });
+      updateDashboard();
+    }
+
+    // Flexible header index finder (case-insensitive)
+    function findHeaderIndex(headers, candidates) {
+      for (const name of candidates) {
+        const i = headers.indexOf(name);
+        if (i !== -1) return i;
+      }
+      return -1;
+    }
+
+    document.getElementById('excelFile').addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const overlay = document.getElementById('loadingOverlay');
+      overlay.classList.remove('hidden');
+      overlay.classList.add('flex');
+
+      setTimeout(() => {
+        const reader = new FileReader();
+        reader.onload = function (evt) {
+          try {
+            const data = new Uint8Array(evt.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+
+            let headerIdx = rows.findIndex(r => String(r[0]).trim().toLowerCase() === 'customerid');
+            if (headerIdx === -1) headerIdx = 0;
+
+            const headers = rows[headerIdx].map(h => String(h).trim().toLowerCase());
+            const idx = (name) => headers.indexOf(name);
+
+            const iCid = idx('customerid');
+            const iCname = idx('nama_customer');
+            const iSalesId = findHeaderIndex(headers, ['salesmanid', 'salesman_id', 'id_salesman', 'kode_salesman', 'salesman id', 'salesman']);
+            const iSalesName = findHeaderIndex(headers, ['nama_salesman', 'salesman_name', 'salesmanname', 'sales_name', 'nama salesman', 'salesman name']);
+            const iClass = idx('nama_class');
+            const iSeg = idx('nama_segment');
+            const iType = idx('nama_type');
+            const iKec = idx('nama_kecamatan');
+            const iSpot = idx('nama_spot');
+            const iBrand = idx('nama_brand');
+            const iVar = idx('nama_varian');
+            const iGrp = idx('nama_group');
+            const iYear = idx('year');
+            const iMonth = idx('month');
+            const iTotal = idx('total');
+
+            rawData = [];
+            salesmanMap = {};
+
+            for (let i = headerIdx + 1; i < rows.length; i++) {
+              const r = rows[i];
+              const y = parseInt(r[iYear], 10);
+              const m = parseInt(r[iMonth], 10);
+              const t = parseFloat(r[iTotal]);
+              if (isNaN(y) || isNaN(m) || isNaN(t)) continue;
+
+              const sId = iSalesId !== -1 ? String(r[iSalesId] || '').trim() : '';
+              const sName = iSalesName !== -1 ? String(r[iSalesName] || '').trim() : '';
+              if (sId && sName && !salesmanMap[sId]) {
+                salesmanMap[sId] = sName;
+              }
+
+              rawData.push({
+                cid: String(r[iCid] || '').trim(),
+                cname: String(r[iCname] || '(Blank)').trim(),
+                salesmanId: sId || '(Blank)',
+                salesmanName: sName || sId || '(Blank)',
+                class: String(r[iClass] || '(Blank)').trim(),
+                segment: String(r[iSeg] || '(Blank)').trim(),
+                type: String(r[iType] || '(Blank)').trim(),
+                kecamatan: String(r[iKec] || '(Blank)').trim(),
+                spot: String(r[iSpot] || '(Blank)').trim(),
+                brand: String(r[iBrand] || '(Blank)').trim(),
+                varian: String(r[iVar] || '(Blank)').trim(),
+                group: String(r[iGrp] || '(Blank)').trim(),
+                year: y,
+                month: m,
+                total: t
+              });
+            }
+
+            populateSlicers();
+            document.getElementById('statusText').innerHTML =
+              `File dimuat: <strong>${file.name}</strong> (${rawData.length.toLocaleString('id-ID')} baris valid)`;
+            document.getElementById('resetBtn').click();
+          } catch (err) {
+            // Use custom status update instead of native alert()
+            document.getElementById('statusText').innerHTML =
+              `<span class="text-rose-400 font-semibold">Gagal membaca file Excel: ${err.message}</span>`;
+          } finally {
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      }, 100);
+    });
+
+    function fillSelect(id, values, isMonth = false) {
+      const sel = document.getElementById(id);
+      const current = sel.value;
+      sel.innerHTML = '<option value="">Semua</option>';
+      values.forEach(v => {
+        const opt = document.createElement('option');
+        opt.value = v;
+        opt.textContent = isMonth ? `${v} - ${MONTH_NAMES[v] || v}` : v;
+        sel.appendChild(opt);
+      });
+      sel.value = current;
+    }
+
+    function populateSlicers() {
+      const uniq = (k) => [...new Set(rawData.map(r => r[k]))].sort((a, b) =>
+        typeof a === 'number' ? a - b : String(a).localeCompare(String(b))
+      );
+      fillSelect('f_year', uniq('year').reverse());
+      fillSelect('f_month', uniq('month'), true);
+      fillSelect('f_salesman_id', uniq('salesmanId'));
+      fillSelect('f_class', uniq('class'));
+      fillSelect('f_segment', uniq('segment'));
+      fillSelect('f_type', uniq('type'));
+      fillSelect('f_kecamatan', uniq('kecamatan'));
+      fillSelect('f_spot', uniq('spot'));
+      fillSelect('f_brand', uniq('brand'));
+      fillSelect('f_varian', uniq('varian'));
+      fillSelect('f_group', uniq('group'));
+    }
+
+    function getActiveFilters() {
+      return {
+        year: document.getElementById('f_year').value ? parseInt(document.getElementById('f_year').value, 10) : null,
+        month: document.getElementById('f_month').value ? parseInt(document.getElementById('f_month').value, 10) : null,
+        salesmanId: document.getElementById('f_salesman_id').value,
+        class: document.getElementById('f_class').value,
+        segment: document.getElementById('f_segment').value,
+        type: document.getElementById('f_type').value,
+        kecamatan: document.getElementById('f_kecamatan').value,
+        spot: document.getElementById('f_spot').value,
+        brand: document.getElementById('f_brand').value,
+        varian: document.getElementById('f_varian').value,
+        group: document.getElementById('f_group').value
+      };
+    }
+
+    function matchNonDateFilters(r, f) {
+      if (f.salesmanId && r.salesmanId !== f.salesmanId) return false;
+      if (f.class && r.class !== f.class) return false;
+      if (f.segment && r.segment !== f.segment) return false;
+      if (f.type && r.type !== f.type) return false;
+      if (f.kecamatan && r.kecamatan !== f.kecamatan) return false;
+      if (f.spot && r.spot !== f.spot) return false;
+      if (f.brand && r.brand !== f.brand) return false;
+      if (f.varian && r.varian !== f.varian) return false;
+      if (f.group && r.group !== f.group) return false;
+      return true;
+    }
+
+    function updateDashboard() {
+      if (!rawData.length) return;
+      const f = getActiveFilters();
+
+      const base = rawData.filter(r => matchNonDateFilters(r, f));
+      const latestYear = f.year || Math.max(...base.map(r => r.year));
+      const monthsInYear = base.filter(r => r.year === latestYear).map(r => r.month);
+      const latestMonth = f.month || (monthsInYear.length ? Math.max(...monthsInYear) : 12);
+      const prevYear = latestYear - 1;
+
+      let mtdCurr = 0, mtdPrev = 0, ytdCurr = 0, ytdPrev = 0;
+      const trendCurr = new Array(13).fill(0);
+      const trendPrev = new Array(13).fill(0);
+
+      for (const r of base) {
+        if (r.year === latestYear) {
+          trendCurr[r.month] += r.total;
+          if (r.month === latestMonth) mtdCurr += r.total;
+          if (r.month <= latestMonth) ytdCurr += r.total;
+        } else if (r.year === prevYear) {
+          trendPrev[r.month] += r.total;
+          if (r.month === latestMonth) mtdPrev += r.total;
+          if (r.month <= latestMonth) ytdPrev += r.total;
+        }
+      }
+
+      const isInActivePeriod = (r) => {
+        if (periodMode === 'MTD') return r.year === latestYear && r.month === latestMonth;
+        if (periodMode === 'YTD') return r.year === latestYear && r.month <= latestMonth;
+        return (!f.year || r.year === f.year) && (!f.month || r.month === f.month);
+      };
+
+      const isInPrevPeriod = (r) => {
+        if (periodMode === 'MTD') return r.year === prevYear && r.month === latestMonth;
+        if (periodMode === 'YTD') return r.year === prevYear && r.month <= latestMonth;
+        return f.year ? (r.year === prevYear && (!f.month || r.month === f.month)) : false;
+      };
+
+      let activeSales = 0;
+      const outlets = new Set();
+      const bySeg = {}, bySegPrev = {};
+      const byType = {}, byTypePrev = {};
+      const byBrand = {}, byBrandPrev = {};
+      const byKec = {}, byKecPrev = {};
+      const byClass = {}, byClassPrev = {};
+      const byCust = {};
+
+      for (const r of base) {
+        const cKey = r.cid + '|' + r.cname;
+
+        if (isInActivePeriod(r)) {
+          activeSales += r.total;
+          if (r.cid) outlets.add(r.cid);
+          bySeg[r.segment] = (bySeg[r.segment] || 0) + r.total;
+          byType[r.type] = (byType[r.type] || 0) + r.total;
+          byBrand[r.brand] = (byBrand[r.brand] || 0) + r.total;
+          byKec[r.kecamatan] = (byKec[r.kecamatan] || 0) + r.total;
+          byClass[r.class] = (byClass[r.class] || 0) + r.total;
+
+          if (!byCust[cKey]) {
+            byCust[cKey] = { cid: r.cid, cname: r.cname, segment: r.segment, type: r.type, class: r.class, kecamatan: r.kecamatan, total: 0, prevTotal: 0 };
+          }
+          byCust[cKey].total += r.total;
+        } else if (isInPrevPeriod(r)) {
+          bySegPrev[r.segment] = (bySegPrev[r.segment] || 0) + r.total;
+          byTypePrev[r.type] = (byTypePrev[r.type] || 0) + r.total;
+          byBrandPrev[r.brand] = (byBrandPrev[r.brand] || 0) + r.total;
+          byKecPrev[r.kecamatan] = (byKecPrev[r.kecamatan] || 0) + r.total;
+          byClassPrev[r.class] = (byClassPrev[r.class] || 0) + r.total;
+          if (!byCust[cKey]) {
+            byCust[cKey] = { cid: r.cid, cname: r.cname, segment: r.segment, type: r.type, class: r.class, kecamatan: r.kecamatan, total: 0, prevTotal: 0 };
+          }
+          byCust[cKey].prevTotal += r.total;
+        }
+      }
+
+      const yoyHtml = (curr, prev) => {
+        if (!prev) return `<span class="text-slate-400">YoY: N/A</span>`;
+        const pct = ((curr - prev) / Math.abs(prev)) * 100;
+        const cls = pct >= 0 ? 'text-emerald-600 font-bold' : 'text-rose-600 font-bold';
+        return `YoY: <span class="${cls}">${pct >= 0 ? '▲' : '▼'} ${pct.toFixed(1)}%</span> vs ${prevYear}`;
+      };
+
+      document.getElementById('kpiTotalLabel').textContent = `Total Sales (${periodMode})`;
+      document.getElementById('kpiTotalSales').textContent = fmtRp(activeSales);
+      document.getElementById('kpiTotalPeriod').textContent =
+        periodMode === 'MTD' ? `${MONTH_NAMES[latestMonth]} ${latestYear}` :
+        periodMode === 'YTD' ? `Jan–${MONTH_NAMES[latestMonth]} ${latestYear}` :
+        `${f.year || 'Semua Tahun'} • ${f.month ? MONTH_NAMES[f.month] : 'Semua Bulan'}`;
+
+      document.getElementById('kpiMTD').textContent = fmtRp(mtdCurr);
+      document.getElementById('kpiMTDYoY').innerHTML = yoyHtml(mtdCurr, mtdPrev);
+      document.getElementById('kpiYTD').textContent = fmtRp(ytdCurr);
+      document.getElementById('kpiYTDYoY').innerHTML = yoyHtml(ytdCurr, ytdPrev);
+      document.getElementById('kpiOutlets').textContent = outlets.size.toLocaleString('id-ID');
+      document.getElementById('kpiAvgOutlet').textContent =
+        `Rata-rata / outlet: ${fmtRp(outlets.size ? activeSales / outlets.size : 0)}`;
+
+      renderTrendChart(latestYear, trendCurr.slice(1), trendPrev.slice(1));
+      renderSegmentChart(bySeg, bySegPrev, activeSales);
+      renderTypeChart(byType, byTypePrev, activeSales);
+      renderBrandChart(byBrand, byBrandPrev, activeSales);
+      renderKecChart(byKec, byKecPrev, activeSales);
+      renderClassChart(byClass, byClassPrev, activeSales);
+
+      const q = document.getElementById('searchCust').value.trim().toLowerCase();
+      const sortedCust = Object.values(byCust)
+        .filter(c => c.total !== 0 && (!q || c.cname.toLowerCase().includes(q) || c.cid.toLowerCase().includes(q)))
+        .sort((a, b) => b.total - a.total)
+        .slice(0, 20);
+
+      const tbody = document.getElementById('custTableBody');
+      tbody.innerHTML = sortedCust.length ? sortedCust.map((c, i) => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-2.5 text-slate-400">${i + 1}</td>
+          <td class="p-2.5 font-mono text-slate-600">${c.cid}</td>
+          <td class="p-2.5 font-semibold text-slate-800">${c.cname}</td>
+          <td class="p-2.5">${c.segment}</td>
+          <td class="p-2.5">${c.type}</td>
+          <td class="p-2.5">${c.class}</td>
+          <td class="p-2.5">${c.kecamatan}</td>
+          <td class="p-2.5 text-right font-bold text-slate-900">${fmtRp(c.total)}</td>
+          <td class="p-2.5 text-right text-slate-500">${c.prevTotal ? fmtRp(c.prevTotal) : '-'}</td>
+          <td class="p-2.5 text-right">${formatGrowthBadge(c.total, c.prevTotal)}</td>
+        </tr>
+      `).join('') : `<tr><td colspan="10" class="p-4 text-center text-slate-400">Tidak ada data yang cocok.</td></tr>`;
+    }
+
+    function renderTrendChart(year, currData, prevData) {
+      const ctx = document.getElementById('trendChart');
+      if (charts.trend) charts.trend.destroy();
+      charts.trend = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: MONTH_NAMES.slice(1),
+          datasets: [
+            { label: `${year}`, data: currData, borderColor: '#1d4ed8', backgroundColor: 'rgba(29,78,216,0.1)', fill: true, tension: 0.3, borderWidth: 2.5 },
+            { label: `${year - 1}`, data: prevData, borderColor: '#94a3b8', borderDash: [5, 5], tension: 0.3, borderWidth: 2 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmtRp(c.raw)}` } } },
+          scales: { y: { ticks: { callback: v => fmtCompact(v) } } }
+        }
+      });
+    }
+
+    function renderDoughnutWithList(chartKey, canvasId, listId, objCurr, objPrev, totalSales, palette) {
+      const ctx = document.getElementById(canvasId);
+      if (charts[chartKey]) charts[chartKey].destroy();
+
+      const entries = Object.entries(objCurr).sort((a, b) => b[1] - a[1]);
+
+      charts[chartKey] = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels: entries.map(e => e[0]),
+          datasets: [{ data: entries.map(e => e[1]), backgroundColor: palette }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (c) => {
+                  const name = c.label;
+                  const curr = c.raw;
+                  const prev = objPrev[name] || 0;
+                  const share = totalSales ? ((curr / totalSales) * 100).toFixed(1) : '0.0';
+                  const yoy = prev ? (((curr - prev) / Math.abs(prev)) * 100).toFixed(1) + '%' : 'N/A';
+                  return `${name}: ${fmtRp(curr)} (${share}%) | YoY: ${yoy}`;
+                }
+              }
+            }
+          }
+        }
+      });
+
+      const listEl = document.getElementById(listId);
+      listEl.innerHTML = entries.map(([name, curr], i) => {
+        const prev = objPrev[name] || 0;
+        const share = totalSales ? ((curr / totalSales) * 100).toFixed(1) : '0.0';
+        const color = palette[i % palette.length];
+        return `
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full inline-block shrink-0" style="background:${color}"></span>
+              <span class="font-semibold text-slate-700 truncate">${name}</span>
+              <span class="text-slate-400 shrink-0">(${share}%)</span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0 ml-2">
+              <span class="text-slate-600 font-medium">${fmtCompact(curr)}</span>
+              ${formatGrowthBadge(curr, prev)}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderSegmentChart(objCurr, objPrev, totalSales) {
+      renderDoughnutWithList('seg', 'segmentChart', 'segmentGrowthList', objCurr, objPrev, totalSales,
+        ['#1d4ed8', '#10b981', '#f59e0b', '#6366f1', '#ec4899']);
+    }
+
+    function renderTypeChart(objCurr, objPrev, totalSales) {
+      renderDoughnutWithList('type', 'typeChart', 'typeGrowthList', objCurr, objPrev, totalSales,
+        ['#0284c7', '#16a34a', '#ea580c', '#9333ea', '#e11d48', '#475569', '#0d9488', '#ca8a04', '#4f46e5', '#db2777']);
+    }
+
+    function renderBrandChart(objCurr, objPrev, totalSales) {
+      renderDoughnutWithList('brand', 'brandChart', 'brandGrowthList', objCurr, objPrev, totalSales,
+        ['#2563eb', '#0d9488', '#f59e0b', '#7c3aed', '#e11d48', '#059669', '#d97706', '#4f46e5', '#0891b2', '#be185d', '#64748b']);
+    }
+
+    function renderKecChart(objCurr, objPrev, totalSales) {
+      renderDoughnutWithList('kec', 'kecChart', 'kecGrowthList', objCurr, objPrev, totalSales,
+        ['#0d9488', '#0284c7', '#6366f1', '#f59e0b', '#ec4899', '#10b981', '#8b5cf6', '#f43f5e', '#14b8a6', '#64748b', '#475569']);
+    }
+
+    function renderClassChart(objCurr, objPrev, totalSales) {
+      renderDoughnutWithList('class', 'classChart', 'classGrowthList', objCurr, objPrev, totalSales,
+        ['#eab308', '#3b82f6', '#10b981', '#8b5cf6', '#f97316', '#ec4899', '#06b6d4', '#64748b']);
+    }
+  </script>
+</body>
+</html>
